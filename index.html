@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>ROKUCHU BBS - Advanced Chat Platform</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --line-green: #06C755;
+            --line-light-green: #B5E550;
+            --line-dark: #2C2C2E;
+            --line-gray: #F2F2F7;
+            --line-border: #E5E5EA;
+            --line-text: #1C1C1E;
+            --line-text-secondary: #8E8E93;
+            --shadow-light: 0 2px 8px rgba(0, 0, 0, 0.1);
+            --shadow-medium: 0 4px 20px rgba(0, 0, 0, 0.15);
+            --message-my: #06C755;
+            --message-other: #FFFFFF;
+        }
+
+        * { box-sizing: border-box; margin:0; padding:0; }
+
+        body {
+            font-family: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--line-gray);
+            color: var(--line-text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ヘッダー */
+        .header {
+            background: var(--line-green);
+            color: white;
+            padding: 1rem 1.5rem;
+            position: fixed;
+            top: 0;
+            width: 100%;
+            z-index: 1000;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: var(--shadow-medium);
+        }
+
+        .header h1 { font-size: 1.4rem; font-weight:700; display:flex; align-items:center; gap:.5rem; }
+        .header-logo { width:32px; height:32px; object-fit:contain; }
+        .user-info { display:flex; align-items:center; gap:1rem; }
+        .user-avatar { width:35px; height:35px; border-radius:50%; background:var(--line-light-green); display:flex; align-items:center; justify-content:center; font-weight:bold; color:var(--line-dark); }
+
+        .main-container { display:flex; height:100vh; padding-top:70px; }
+
+        .sidebar {
+            width:300px; background:white; border-right:1px solid var(--line-border);
+            overflow-y:auto; position:fixed; left:0; top:70px; height:calc(100vh - 70px);
+        }
+        .sidebar-header { padding:1rem; border-bottom:1px solid var(--line-border); display:flex; justify-content:space-between; align-items:center; }
+        .room-list { padding: .5rem 0; }
+        .room-item { padding:1rem; cursor:pointer; transition:background .2s; border-bottom:1px solid var(--line-border); position:relative; }
+        .room-item:hover { background:var(--line-gray); }
+        .room-item.active { background:var(--line-green); color:white; }
+        .room-title { font-weight:500; margin-bottom:.3rem; }
+        .room-preview { font-size:.85rem; color:var(--line-text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+        .chat-area { flex:1; margin-left:300px; display:flex; flex-direction:column; background:#FAFAFA; }
+        .chat-header { background:white; padding:1rem 1.5rem; border-bottom:1px solid var(--line-border); display:flex; justify-content:space-between; align-items:center; }
+        .chat-title { font-weight:600; font-size:1.1rem; }
+        .chat-info { color:var(--line-text-secondary); font-size:.85rem; }
+
+        .messages-container { flex:1; padding:1rem; overflow-y:auto; display:flex; flex-direction:column; gap:.5rem; min-height:0; }
+        .message { display:flex; margin-bottom:1rem; animation: slideIn .3s ease-out; }
+        .message.own { justify-content:flex-end; }
+        .message-content { max-width:70%; padding:.8rem 1rem; border-radius:18px; position:relative; word-wrap:break-word; }
+        .message.own .message-content { background:var(--line-green); color:white; border-bottom-right-radius:4px; }
+        .message:not(.own) .message-content { background:white; color:var(--line-text); border-bottom-left-radius:4px; box-shadow:var(--shadow-light); }
+        .message-author { font-size:.75rem; font-weight:500; margin-bottom:.3rem; color:var(--line-text-secondary); }
+        .message.own .message-author { color:rgba(255,255,255,.8); }
+        .message-text { line-height:1.5; white-space:pre-wrap; }
+        .message-time { font-size:.7rem; color:var(--line-text-secondary); margin-top:.3rem; text-align:right; }
+        .message.own .message-time { color:rgba(255,255,255,.7); }
+
+        .input-area { background:white; padding:1rem 1.5rem; border-top:1px solid var(--line-border); display:flex; gap:1rem; align-items:flex-end; }
+        .input-container { flex:1; position:relative; }
+        .message-input { width:100%; min-height:40px; max-height:120px; padding:.8rem 1rem; border:1px solid var(--line-border); border-radius:20px; font-family:inherit; font-size:.95rem; resize:none; outline:none; overflow-y:auto; line-height:1.4; }
+        .message-input:focus { border-color:var(--line-green); }
+        .send-button { width:40px; height:40px; background:var(--line-green); border:none; border-radius:50%; color:white; cursor:pointer; transition:all .2s; display:flex; align-items:center; justify-content:center; font-size:1.2rem; }
+        .send-button:hover { background:#05B84D; transform:scale(1.05); }
+        .send-button:disabled { background:#C7C7CC; cursor:not-allowed; transform:none; }
+
+        .create-room-btn { background:var(--line-green); color:white; border:none; padding:.5rem 1rem; border-radius:20px; cursor:pointer; font-size:.85rem; transition:all .2s; }
+        .create-room-btn:hover { background:#05B84D; }
+
+        .modal-overlay { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,.5); display:none; justify-content:center; align-items:center; z-index:2000; }
+        .modal-content { background:white; padding:2rem; border-radius:12px; width:90%; max-width:400px; box-shadow:var(--shadow-medium); }
+        .modal-title { font-size:1.2rem; font-weight:600; margin-bottom:1.5rem; text-align:center; }
+
+        .form-group { margin-bottom:1rem; }
+        .form-label { display:block; margin-bottom:.5rem; font-weight:500; color:var(--line-text); }
+        .form-input { width:100%; padding:.8rem; border:1px solid var(--line-border); border-radius:8px; font-size:1rem; outline:none; }
+        .form-input:focus { border-color:var(--line-green); }
+        .form-actions { display:flex; gap:1rem; justify-content:flex-end; margin-top:1.5rem; }
+
+        .btn { padding:.8rem 1.5rem; border:none; border-radius:8px; cursor:pointer; font-weight:500; transition:all .2s; }
+        .btn-primary { background:var(--line-green); color:white; }
+        .btn-primary:hover { background:#05B84D; }
+        .btn-secondary { background:var(--line-gray); color:var(--line-text); }
+        .btn-secondary:hover { background:#E5E5EA; }
+
+        .loading { display:flex; align-items:center; gap:.5rem; }
+        .loading::after { content:""; width:16px; height:16px; border:2px solid rgba(255,255,255,.3); border-top-color:white; border-radius:50%; animation:spin 1s linear infinite; }
+
+        .notification { position:fixed; top:1rem; right:1rem; padding:1rem 1.5rem; background:var(--line-green); color:white; border-radius:8px; box-shadow:var(--shadow-medium); transform:translateX(100%); transition:transform .3s ease; z-index:3000; }
+        .notification.show { transform:translateX(0); }
+        .notification.error { background:#FF3B30; }
+
+        @keyframes slideIn { from { opacity:0; transform:translateY(10px);} to { opacity:1; transform:translateY(0);} }
+        @keyframes spin { to { transform:rotate(360deg);} }
+
+        @media (max-width:768px) {
+            .sidebar { width:100%; transform:translateX(-100%); transition:transform .3s ease; }
+            .sidebar.open { transform:translateX(0); }
+            .chat-area { margin-left:0; }
+            .header { padding:1rem; }
+            .message-content { max-width:85%; }
+        }
+
+        .auth-container { display:flex; justify-content:center; align-items:center; min-height:100vh; background:linear-gradient(135deg, var(--line-green) 0%, var(--line-light-green) 100%); }
+        .auth-card { background:white; padding:2rem; border-radius:20px; width:90%; max-width:400px; box-shadow:var(--shadow-medium); text-align:center; }
+        .auth-title { font-size:1.5rem; font-weight:700; margin-bottom:.5rem; color:var(--line-text); }
+        .auth-subtitle { color:var(--line-text-secondary); margin-bottom:2rem; }
+        .auth-form { display:flex; flex-direction:column; gap:1rem; }
+        .auth-switch { margin-top:1rem; color:var(--line-text-secondary); }
+        .auth-switch a { color:var(--line-green); text-decoration:none; font-weight:500; }
+        .auth-switch a:hover { text-decoration:underline; }
+
+        .online-indicator { width:8px; height:8px; background:#34C759; border-radius:50%; position:absolute; top:1rem; right:1rem; }
+        .typing-indicator { padding:.5rem 1rem; background:rgba(142,142,147,.1); border-radius:18px; margin-bottom:.5rem; color:var(--line-text-secondary); font-style:italic; animation:pulse 1.5s infinite; }
+        @keyframes pulse { 0%,100%{opacity:.7;} 50%{opacity:1;} }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <!-- 通知 -->
+    <div id="notification" class="notification"></div>
+
+    <!-- ルーム作成モーダル -->
+    <div id="createRoomModal" class="modal-overlay">
+        <div class="modal-content">
+            <h3 class="modal-title">新しいルームを作成</h3>
+            <form id="createRoomForm">
+                <div class="form-group">
+                    <label class="form-label">ルーム名</label>
+                    <input type="text" id="roomName" class="form-input" placeholder="ルーム名を入力" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">説明</label>
+                    <input type="text" id="roomDescription" class="form-input" placeholder="ルームの説明（任意）">
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeCreateRoomModal()">キャンセル</button>
+                    <button type="submit" class="btn btn-primary">作成</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Supabase設定（※本番ではキーをクライアントに直書きしないでください）
+        const SUPABASE_URL = 'https://nrppdhojbunmrecfzhtj.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5ycHBkaG9qYnVubXJlY2Z6aHRqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTA3MzYwMjEsImV4cCI6MjA2NjMxMjAyMX0.FDiijfPNni92CcBGlyNZBifHPQ3P66aoVz6dtqcf70A';
+
+        let supabase;
+        let currentUser = null;
+        let currentRoom = null;
+        let messagesSubscription = null;
+        let roomsSubscription = null;
+        let typingTimeout = null;
+
+        // 追加：ポーリングや前回データ比較用の変数（未宣言によるエラー防止）
+        let updateIntervals = { rooms: null, messages: null };
+        let lastRoomData = [];
+        let lastMessageData = [];
+
+        // アプリケーション初期化
+        async function initApp() {
+            try {
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+                console.log('Supabase initialized');
+                await checkAuth();
+            } catch (error) {
+                console.error('Initialization error:', error);
+                showNotification('アプリケーションの初期化に失敗しました', 'error');
+            }
+        }
+
+        // 認証チェック
+        async function checkAuth() {
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session) {
+                    currentUser = session.user;
+                    loadMainApp();
+                } else {
+                    loadAuthScreen();
+                }
+            } catch (e) {
+                console.error('checkAuth error:', e);
+                loadAuthScreen();
+            }
+        }
+
+        // 認証画面の表示
+        function loadAuthScreen() {
+            document.getElementById('app').innerHTML = `
+                <div class="auth-container">
+                    <div class="auth-card">
+                        <h1 class="auth-title">ROKUCHU BBS</h1>
+                        <p class="auth-subtitle">リアルタイムチャットプラットフォーム</p>
+                        <form id="authForm" class="auth-form">
+                            <input type="text" id="username" class="form-input" placeholder="ユーザー名" required>
+                            <input type="password" id="password" class="form-input" placeholder="パスワード" required>
+                            <input type="text" id="adminCode" class="form-input" placeholder="管理者コード" style="display: none;">
+                            <button type="submit" class="btn btn-primary">ログイン</button>
+                        </form>
+                        <div class="auth-switch">
+                            アカウントをお持ちでない場合は <a href="#" onclick="toggleAuthMode()">新規登録</a>
+                        </div>
+                    </div>
+                </div>
+            `;
+            // イベント登録
+            const authForm = document.getElementById('authForm');
+            if (authForm) authForm.addEventListener('submit', handleAuth);
+        }
+
+        // メインアプリの表示
+        function loadMainApp() {
+            document.getElementById('app').innerHTML = `
+                <header class="header">
+                    <h1>
+                        <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..." alt="ROKUCHU BBS" class="header-logo">
+                        ROKUCHU BBS
+                    </h1>
+                    <div class="user-info">
+                        <div class="user-avatar">${currentUser?.user_metadata?.username?.[0]?.toUpperCase() || 'U'}</div>
+                        <span>${escapeHTML(currentUser?.user_metadata?.username || 'ユーザー')}</span>
+                        <button class="btn btn-secondary" onclick="handleLogout()" style="margin-left:1rem; padding:.5rem 1rem; font-size:.8rem;">ログアウト</button>
+                    </div>
+                </header>
+
+                <div class="main-container">
+                    <aside class="sidebar">
+                        <div class="sidebar-header">
+                            <h3>ルーム一覧</h3>
+                            <button class="create-room-btn" onclick="openCreateRoomModal()">新規作成</button>
+                        </div>
+                        <div id="roomList" class="room-list">
+                            <div style="padding: 2rem; text-align:center; color:var(--line-text-secondary);">ルームを読み込み中...</div>
+                        </div>
+                    </aside>
+
+                    <main class="chat-area">
+                        <div id="chatContent">
+                            <div style="display:flex; align-items:center; justify-content:center; height:100%; color:var(--line-text-secondary);">
+                                ルームを選択してチャットを開始
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+
+            loadRooms();
+            setupRealtimeSubscriptions();
+            setupFormEvents();
+        }
+
+        // 認証処理
+        let isSignUp = false;
+        function toggleAuthMode() {
+            isSignUp = !isSignUp;
+            const form = document.getElementById('authForm');
+            if (!form) return;
+            const button = form.querySelector('button');
+            const switchText = document.querySelector('.auth-switch');
+            const adminCodeInput = document.getElementById('adminCode');
+
+            if (isSignUp) {
+                button.textContent = '新規登録';
+                switchText.innerHTML = 'すでにアカウントをお持ちの場合は <a href="#" onclick="toggleAuthMode()">ログイン</a>';
+                if (adminCodeInput) { adminCodeInput.style.display = 'block'; adminCodeInput.required = true; }
+            } else {
+                button.textContent = 'ログイン';
+                switchText.innerHTML = 'アカウントをお持ちでない場合は <a href="#" onclick="toggleAuthMode()">新規登録</a>';
+                if (adminCodeInput) { adminCodeInput.style.display = 'none'; adminCodeInput.required = false; adminCodeInput.value = ''; }
+            }
+        }
+
+        async function handleAuth(e) {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const adminCode = document.getElementById('adminCode')?.value;
+            const button = e.target.querySelector('button');
+
+            if (isSignUp && adminCode !== '1721') {
+                showNotification('管理者コードが正しくありません', 'error');
+                return;
+            }
+
+            button.classList.add('loading');
+            button.disabled = true;
+
+            try {
+                let result;
+                if (isSignUp) {
+                    result = await supabase.auth.signUp({
+                        email: `${username}@103.f5.si`,
+                        password: password,
+                        options: { data: { username: username } }
+                    });
+                } else {
+                    result = await supabase.auth.signInWithPassword({
+                        email: `${username}@103.f5.si`,
+                        password: password
+                    });
+                }
+
+                if (result.error) throw result.error;
+
+                currentUser = result.data.user;
+                showNotification(isSignUp ? '登録完了！' : 'ログイン成功！');
+                loadMainApp();
+            } catch (error) {
+                console.error('Auth error:', error);
+                showNotification('認証に失敗しました: ' + (error.message || error), 'error');
+            } finally {
+                button.classList.remove('loading');
+                button.disabled = false;
+            }
+        }
+
+        // 入力関連
+        function handleInputKeydown(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        }
+
+        function handleTyping() {
+            const input = document.getElementById('messageInput');
+            if (!input) return;
+            input.style.height = 'auto';
+            input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+            const button = document.getElementById('sendButton');
+            if (button) button.disabled = !input.value.trim();
+
+            if (typingTimeout) clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(()=>{/* typing stopped */}, 1000);
+        }
+
+        // ルーム作成モーダル
+        function openCreateRoomModal() { document.getElementById('createRoomModal').style.display = 'flex'; }
+        function closeCreateRoomModal() { document.getElementById('createRoomModal').style.display = 'none'; const f = document.getElementById('createRoomForm'); if (f) f.reset(); }
+
+        function setupFormEvents() {
+            setTimeout(() => {
+                const createRoomForm = document.getElementById('createRoomForm');
+                if (createRoomForm && !createRoomForm.hasAttribute('data-event-attached')) {
+                    createRoomForm.setAttribute('data-event-attached','true');
+                    createRoomForm.addEventListener('submit', async (e) => {
+                        e.preventDefault();
+                        const name = document.getElementById('roomName').value.trim();
+                        const description = document.getElementById('roomDescription').value.trim();
+                        if (!name) return;
+                        const button = e.target.querySelector('button[type="submit"]');
+                        button.classList.add('loading');
+                        button.disabled = true;
+                        try {
+                            const { data, error } = await supabase.from('rooms').insert({
+                                name, description, created_by: currentUser.id, created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+                            }).select().single();
+                            if (error) throw error;
+                            closeCreateRoomModal();
+                            showNotification('ルームを作成しました');
+                            loadRooms();
+                            setTimeout(()=>selectRoom(data.id, data.name), 500);
+                        } catch (error) {
+                            console.error('Create room error:', error);
+                            showNotification('ルームの作成に失敗しました', 'error');
+                        } finally {
+                            button.classList.remove('loading');
+                            button.disabled = false;
+                        }
+                    });
+                }
+            }, 100);
+        }
+
+        function setupRealtimeSubscriptions() {
+            // rooms チャンネル購読
+            if (roomsSubscription) {
+                try { supabase.removeChannel(roomsSubscription); } catch(e){}
+                roomsSubscription = null;
+            }
+            roomsSubscription = supabase
+                .channel('rooms_channel')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, () => { loadRooms(); })
+                .subscribe();
+
+            // ポーリング（負荷に注意：現在100ms）
+            if (updateIntervals.rooms) clearInterval(updateIntervals.rooms);
+            updateIntervals.rooms = setInterval(async ()=>{ await checkRoomUpdates(); }, 100);
+        }
+
+        async function checkRoomUpdates() {
+            try {
+                const { data, error } = await supabase.from('rooms').select('*').order('updated_at', { ascending:false });
+                if (error) return;
+                const dataStr = JSON.stringify(data || []);
+                const lastStr = JSON.stringify(lastRoomData || []);
+                if (dataStr !== lastStr) {
+                    lastRoomData = data || [];
+                    updateRoomListUI(data || []);
+                }
+            } catch (e) { console.error('Room polling error:', e); }
+        }
+
+        function updateRoomListUI(data) {
+            const list = document.getElementById('roomList');
+            if (!list) return;
+            if (!data.length) {
+                list.innerHTML = '<div style="padding:2rem; text-align:center; color:var(--line-text-secondary);">ルームがありません</div>';
+                return;
+            }
+            // room.name に含まれるクオート等を安全に扱うため、属性に入れ、クリックハンドラは addEventListener で付与（安全）
+            list.innerHTML = data.map(room => {
+                const safeName = escapeHTML(room.name || '');
+                return `<div class="room-item${currentRoom && currentRoom.id === room.id ? ' active' : ''}" data-room-id="${room.id}" data-room-name="${safeName}">
+                            <div class="room-title">${safeName}</div>
+                            <div class="room-preview">${escapeHTML(room.description || '')}</div>
+                        </div>`;
+            }).join('');
+
+            // イベントを付与
+            list.querySelectorAll('.room-item').forEach(item => {
+                item.onclick = () => {
+                    const id = item.getAttribute('data-room-id');
+                    const name = item.getAttribute('data-room-name') || '';
+                    selectRoom(id, name);
+                };
+            });
+        }
+
+        // ルーム一覧取得
+        async function loadRooms() {
+            const list = document.getElementById('roomList');
+            if (!list) return;
+            list.innerHTML = '<div style="padding:2rem; text-align:center; color:var(--line-text-secondary);">ルームを読み込み中...</div>';
+            try {
+                const { data, error } = await supabase.from('rooms').select('*').order('updated_at', { ascending:false });
+                if (error) throw error;
+                if (!data.length) {
+                    list.innerHTML = '<div style="padding:2rem; text-align:center; color:var(--line-text-secondary);">ルームがありません</div>';
+                    return;
+                }
+                updateRoomListUI(data);
+            } catch (error) {
+                console.error('loadRooms error:', error);
+                list.innerHTML = '<div style="padding:2rem; text-align:center; color:var(--line-text-secondary);">ルームの取得に失敗しました</div>';
+            }
+        }
+
+        // ルーム選択
+        async function selectRoom(roomId, roomName) {
+            currentRoom = { id: roomId, name: roomName };
+            const chatContent = document.getElementById('chatContent');
+            if (!chatContent) return;
+            chatContent.innerHTML = `
+                <div class="chat-header">
+                    <div class="chat-title">${escapeHTML(roomName)}</div>
+                    <div class="chat-info">ルームID: ${escapeHTML(roomId)}</div>
+                </div>
+                <div id="messagesContainer" class="messages-container">
+                    <div style="text-align:center; color:var(--line-text-secondary); padding-top:2rem;">メッセージを読み込み中…</div>
+                </div>
+                <div class="input-area">
+                    <div class="input-container">
+                        <textarea id="messageInput" class="message-input" placeholder="メッセージを入力" rows="1"></textarea>
+                    </div>
+                    <button id="sendButton" class="send-button" disabled>▶</button>
+                </div>
+            `;
+            document.getElementById('messageInput').addEventListener('keydown', handleInputKeydown);
+            document.getElementById('messageInput').addEventListener('input', handleTyping);
+            document.getElementById('sendButton').addEventListener('click', sendMessage);
+
+            // メッセージ取得・描画
+            await loadMessages(roomId);
+
+            // 一番下までスクロール（即時）
+            scrollMessagesToBottom({ smooth: false });
+
+            // 購読設定（Realtime）
+            setupMessageSubscription();
+
+            // サイドバーの active 表示更新
+            updateRoomListActive(roomId);
+        }
+
+        function updateRoomListActive(roomId) {
+            const roomItems = document.querySelectorAll('.room-item');
+            roomItems.forEach(item => {
+                if (item.dataset.roomId == roomId) item.classList.add('active');
+                else item.classList.remove('active');
+            });
+        }
+
+        async function loadMessages(roomId) {
+            const container = document.getElementById('messagesContainer');
+            if (!container) return;
+            container.innerHTML = '<div style="text-align:center; color:var(--line-text-secondary);">メッセージを読み込み中...</div>';
+            try {
+                const { data, error } = await supabase.from('messages').select('*').eq('room_id', roomId).order('created_at', { ascending:true });
+                if (error) throw error;
+                if (!data || !data.length) {
+                    container.innerHTML = '<div style="text-align:center; color:var(--line-text-secondary); padding-top:2rem;">まだメッセージはありません</div>';
+                    lastMessageData = [];
+                    return;
+                }
+                container.innerHTML = data.map(createMessageHTML).join('');
+                container.scrollTop = container.scrollHeight;
+                lastMessageData = data;
+            } catch (error) {
+                console.error('loadMessages error:', error);
+                container.innerHTML = '<div style="text-align:center; color:var(--line-text-secondary);">メッセージの取得に失敗しました</div>';
+            }
+        }
+
+        // 新しいメッセージを追加（通知あり）
+        function addNewMessage(message) {
+            const container = document.getElementById('messagesContainer');
+            if (!container) return;
+            const placeholder = container.querySelector('[style*="text-align: center"]');
+            if (placeholder) placeholder.remove();
+            const messageHTML = createMessageHTML(message);
+            container.insertAdjacentHTML('beforeend', messageHTML);
+            container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+
+            if (message.user_id !== currentUser.id) {
+                try {
+                    const audio = new Audio('data:audio/wav;base64,UklGRnoG...'); // 略
+                    audio.volume = 0.1;
+                    audio.play().catch(()=>{});
+                } catch (e) {}
+            }
+        }
+
+        // サイレント追加（通知なし）
+        function addNewMessageSilent(message) {
+            const container = document.getElementById('messagesContainer');
+            if (!container) return;
+            const existing = container.querySelector(`[data-message-id="${message.id}"]`);
+            if (existing) return;
+            const placeholder = container.querySelector('[style*="text-align: center"]');
+            if (placeholder) placeholder.remove();
+
+            const messageHTML = createMessageHTML(message);
+            const tmp = document.createElement('div');
+            tmp.innerHTML = messageHTML;
+            const el = tmp.firstElementChild;
+            if (el) {
+                el.setAttribute('data-message-id', message.id);
+                container.appendChild(el);
+                container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+            }
+        }
+
+        // Realtime とポーリングの購読設定
+        function setupMessageSubscription() {
+            if (!currentRoom) return;
+
+            // 既存の購読をクリーンアップ
+            if (messagesSubscription) {
+                try { supabase.removeChannel(messagesSubscription); } catch(e){}
+                messagesSubscription = null;
+            }
+            if (updateIntervals.messages) {
+                clearInterval(updateIntervals.messages);
+                updateIntervals.messages = null;
+            }
+
+            messagesSubscription = supabase
+                .channel(`messages_${currentRoom.id}`)
+                .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `room_id=eq.${currentRoom.id}` }, (payload) => {
+                    addNewMessage(payload.new);
+                })
+                .subscribe();
+
+            // ポーリング（0.1秒）
+            updateIntervals.messages = setInterval(async ()=>{ await checkMessageUpdates(); }, 100);
+        }
+
+        async function checkMessageUpdates() {
+            if (!currentRoom) return;
+            try {
+                const { data, error } = await supabase.from('messages').select('*').eq('room_id', currentRoom.id).order('created_at', { ascending:true });
+                if (error) return;
+                const dataStr = JSON.stringify(data || []);
+                const lastStr = JSON.stringify(lastMessageData || []);
+                if (dataStr !== lastStr) {
+                    const newMessages = (data || []).filter(msg => !(lastMessageData || []).find(old => old.id === msg.id));
+                    lastMessageData = data || [];
+                    newMessages.forEach(m => addNewMessageSilent(m));
+                }
+            } catch (e) { console.error('Message polling error:', e); }
+        }
+
+        // メッセージ送信
+        async function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const button = document.getElementById('sendButton');
+            if (!input || !currentRoom) return;
+            const content = input.value.trim();
+            if (!content) return;
+            button.disabled = true;
+            try {
+                const { data, error } = await supabase.from('messages').insert({
+                    room_id: currentRoom.id,
+                    user_id: currentUser.id,
+                    author: currentUser.user_metadata?.username || 'ユーザー',
+                    content: content,
+                    created_at: new Date().toISOString()
+                }).select().single();
+                if (error) throw error;
+                input.value = '';
+                handleTyping();
+                // 送信後スクロールは購読または loadMessages 側が行う
+            } catch (e) {
+                console.error('sendMessage error:', e);
+                showNotification('メッセージ送信に失敗しました', 'error');
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        // スクロールユーティリティ
+        function scrollMessagesToBottom({ smooth = true, delay = 30 } = {}) {
+            const container = document.getElementById('messagesContainer') || document.querySelector('.messages-container');
+            if (!container) return;
+            setTimeout(() => {
+                try {
+                    container.scrollTo({ top: container.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+                } catch (e) {
+                    container.scrollTop = container.scrollHeight;
+                }
+            }, delay);
+        }
+
+        // createMessageHTML（安定版）
+        function createMessageHTML(message) {
+            const isOwn = message.user_id === currentUser.id;
+            const author = message.author || 'ユーザー';
+            const time = formatTime(message.created_at);
+            return `
+                <div class="message${isOwn ? ' own' : ''}">
+                    <div class="message-content">
+                        <div class="message-author">${escapeHTML(author)}</div>
+                        <div class="message-text">${escapeHTML(message.content)}</div>
+                        <div class="message-time">${time}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // HTMLエスケープ（XSS対策）
+        function escapeHTML(str) {
+            if (str === null || str === undefined) return '';
+            return String(str).replace(/[&<>"']/g, function(match) {
+                const map = { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' };
+                return map[match];
+            });
+        }
+
+        // クリーンアップ
+        function cleanupSubscriptions() {
+            if (messagesSubscription) {
+                try { supabase.removeChannel(messagesSubscription); } catch(e){}
+                messagesSubscription = null;
+            }
+            if (roomsSubscription) {
+                try { supabase.removeChannel(roomsSubscription); } catch(e){}
+                roomsSubscription = null;
+            }
+            if (updateIntervals.rooms) { clearInterval(updateIntervals.rooms); updateIntervals.rooms = null; }
+            if (updateIntervals.messages) { clearInterval(updateIntervals.messages); updateIntervals.messages = null; }
+        }
+
+        // 通知表示
+        function showNotification(message, type = 'success') {
+            const notification = document.getElementById('notification');
+            if (!notification) return;
+            notification.textContent = message;
+            notification.className = `notification ${type} show`;
+            setTimeout(()=>{ notification.classList.remove('show'); }, 3000);
+        }
+
+        // ログアウト
+        async function handleLogout() {
+            try {
+                await supabase.auth.signOut();
+            } catch (e) { console.warn('logout fail', e); }
+            currentUser = null;
+            cleanupSubscriptions();
+            loadAuthScreen();
+        }
+
+        // モーダル外クリック / Esc で閉じる
+        document.addEventListener('click', (e) => {
+            const modal = document.getElementById('createRoomModal');
+            if (e.target === modal) closeCreateRoomModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeCreateRoomModal();
+        });
+
+        // オンライン/オフライン
+        window.addEventListener('online', () => showNotification('接続が復旧しました'));
+        window.addEventListener('offline', () => showNotification('インターネット接続が切断されました', 'error'));
+
+        // アプリ起動
+        document.addEventListener('DOMContentLoaded', initApp);
+
+        // PWA用 Service Worker（オプション）
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').then(()=>console.log('SW registered')).catch(()=>console.log('SW registration failed'));
+            });
+        }
+
+        // 時刻フォーマット
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            const now = new Date();
+            const isToday = date.toDateString() === now.toDateString();
+            const options = isToday ? { hour:'2-digit', minute:'2-digit' } : { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' };
+            return date.toLocaleString('ja-JP', options);
+        }
+    </script>
+</body>
+</html>
